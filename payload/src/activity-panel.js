@@ -1,4 +1,4 @@
-// Встроенная правая панель «Статус агента» (v1.7.1 — мгновенный сброс статуса при отмене агента пользователем)
+// Встроенная правая панель «Статус агента» (v1.7.2 — 3-уровневый детектор отмены + DOM-Watchdog против зависания)
 function initActivityPanel() {
     const STYLE_ID = 'ag-activity-panel-style';
     const PANEL_ID = 'ag-activity-panel-root';
@@ -2719,23 +2719,26 @@ function initActivityPanel() {
     let currentState = { state: 'idle', detail: 'Готов к работе', startedAt: null, updatedAt: 0, now: Date.now() };
     let inFlight = false;
     let wasWorkingState = false;
+    let workingEnteredAt = 0;
     let cancelCountAtStart = 0;
     let lastCancelResetUpdatedAt = 0;
+    let inactiveWatchdogTicks = 0;
 
-    const CANCEL_NOTICE_RE = /Пользователь отменил выполнение агента|User cancel+ed|Agent execution cancel+ed|Cancelled by user|Canceled by user|Stopped by user|Generation stopped/i;
+    const CANCEL_NOTICE_RE = /Пользователь отменил|отменил выполнение|Выполнение агента остановлено|Генерация остановлена|User cancel+ed|Agent.*cancel+ed|Cancel+ed by user|Stopped by user|Generation stopped|Execution cancel+ed|Request cancel+ed/i;
 
     function countVisibleCancelNotices() {
         try {
             let count = 0;
-            const els = document.querySelectorAll('p, div, span');
-            for (const el of els) {
-                if (!el || el.childElementCount > 2) continue;
-                if (panel.contains(el) || tab.contains(el)) continue;
-                const txt = (el.textContent || '').trim();
-                if (txt.length < 12 || txt.length > 140) continue;
+            const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+            let node;
+            while ((node = walker.nextNode())) {
+                const txt = (node.nodeValue || '').trim();
+                if (txt.length < 10 || txt.length > 180) continue;
                 if (!CANCEL_NOTICE_RE.test(txt)) continue;
+                const el = node.parentElement;
+                if (!el || panel.contains(el) || tab.contains(el)) continue;
                 const r = el.getBoundingClientRect();
-                if (r.width > 20 && r.height > 8) count += 1;
+                if (r.width > 16 && r.height > 8) count += 1;
             }
             return count;
         } catch (e) {
@@ -2743,10 +2746,45 @@ function initActivityPanel() {
         }
     }
 
+    // Проверяем, есть ли в интерфейсе Antigravity хоть один живой признак работы агента
+    // (shimmer / pulse / spin в чате ИЛИ кнопка Stop в композере)
+    function hasLiveAgentActivityInDom() {
+        try {
+            const anims = document.querySelectorAll('[class*="shimmer"], [class*="animate-pulse"], [class*="animate-spin"], [aria-busy="true"]');
+            for (const el of anims) {
+                if (!el || panel.contains(el) || tab.contains(el)) continue;
+                const r = el.getBoundingClientRect();
+                if (r.width >= 6 && r.height >= 6 && r.top >= 0 && r.bottom <= (window.innerHeight || 1080) + 40) {
+                    return true;
+                }
+            }
+            const cRect = findComposerBoxRect();
+            const btns = document.querySelectorAll('button, [role="button"]');
+            for (const b of btns) {
+                if (!b || panel.contains(b) || tab.contains(b)) continue;
+                const r = b.getBoundingClientRect();
+                if (r.width < 12 || r.height < 12) continue;
+                const meta = ((b.getAttribute('aria-label') || '') + ' ' + (b.getAttribute('title') || '') + ' ' + (b.getAttribute('data-testid') || '')).trim();
+                if (/stop|cancel|abort|останов|отмен|прерв/i.test(meta)) {
+                    if (!cRect || (r.bottom >= cRect.top - 40 && r.top <= cRect.bottom + 40)) return true;
+                }
+                // Кнопка Стоп в композере часто представляет собой чистый SVG-квадрат (<rect>) без текста
+                if (cRect && r.left >= cRect.left && r.right <= cRect.right + 20 && r.top >= cRect.top - 10 && r.bottom <= cRect.bottom + 10) {
+                    const svg = b.querySelector('svg');
+                    if (svg && svg.querySelector('rect') && !svg.querySelector('path, polygon, polyline, circle, line')) {
+                        return true;
+                    }
+                }
+            }
+        } catch (e) {}
+        return false;
+    }
+
     function triggerCancelledIdle(seenUpdatedAt) {
         const refUpdated = seenUpdatedAt || currentState.updatedAt || 0;
         if (refUpdated && lastCancelResetUpdatedAt === refUpdated) return;
         lastCancelResetUpdatedAt = refUpdated || Date.now();
+        inactiveWatchdogTicks = 0;
         currentState = {
             state: 'idle',
             detail: 'Готов к работе',
@@ -2769,27 +2807,47 @@ function initActivityPanel() {
         } catch (e) {}
     }
 
-    // Отслеживаем клик по кнопке Стоп/Отмена в интерфейсе Antigravity во время работы агента
+    // Отслеживаем клик по кнопке Стоп (в том числе по SVG в правой части композера) и клавишу Escape
     let stopClickCheckTimer = 0;
+    let stopClickCheckTimer2 = 0;
+    function scheduleStopVerification(seenUpdated) {
+        if (stopClickCheckTimer) clearTimeout(stopClickCheckTimer);
+        if (stopClickCheckTimer2) clearTimeout(stopClickCheckTimer2);
+        const verify = () => {
+            if (currentState.state !== 'working') return;
+            if ((currentState.updatedAt || 0) !== seenUpdated) return;
+            if (countVisibleCancelNotices() > cancelCountAtStart || !hasLiveAgentActivityInDom()) {
+                triggerCancelledIdle(seenUpdated);
+            }
+        };
+        stopClickCheckTimer = setTimeout(() => { stopClickCheckTimer = 0; verify(); }, 450);
+        stopClickCheckTimer2 = setTimeout(() => { stopClickCheckTimer2 = 0; verify(); }, 1250);
+    }
+
     const onGlobalStopClick = (ev) => {
         if (currentState.state !== 'working') return;
         const target = ev.target && ev.target.closest ? ev.target.closest('button, [role="button"]') : null;
         if (!target || panel.contains(target) || tab.contains(target)) return;
-        const label = ((target.getAttribute('aria-label') || '') + ' ' + (target.getAttribute('title') || '') + ' ' + (target.textContent || '')).trim();
-        if (!/stop|cancel|abort|останов|отмен|прерв/i.test(label)) return;
-        const seenUpdated = currentState.updatedAt || 0;
-        if (stopClickCheckTimer) clearTimeout(stopClickCheckTimer);
-        stopClickCheckTimer = setTimeout(() => {
-            stopClickCheckTimer = 0;
-            if (currentState.state === 'working' && (currentState.updatedAt || 0) === seenUpdated) {
-                const liveNow = readLiveDomStatus();
-                if (!liveNow || countVisibleCancelNotices() > cancelCountAtStart) {
-                    triggerCancelledIdle(seenUpdated);
-                }
+        const label = ((target.getAttribute('aria-label') || '') + ' ' + (target.getAttribute('title') || '') + ' ' + (target.getAttribute('data-testid') || '') + ' ' + (target.textContent || '')).trim();
+        let isLikelyStop = /stop|cancel|abort|останов|отмен|прерв/i.test(label);
+        if (!isLikelyStop) {
+            const cRect = findComposerBoxRect();
+            const r = target.getBoundingClientRect();
+            // Любая кнопка в правой половине композера во время работы агента может быть кнопкой Стоп
+            if (cRect && r.left >= cRect.left + cRect.width * 0.45 && r.right <= cRect.right + 24 && r.top >= cRect.top - 12 && r.bottom <= cRect.bottom + 12) {
+                isLikelyStop = true;
             }
-        }, 450);
+        }
+        if (!isLikelyStop) return;
+        scheduleStopVerification(currentState.updatedAt || 0);
+    };
+    const onGlobalKeyDown = (ev) => {
+        if (ev.key === 'Escape' && currentState.state === 'working') {
+            scheduleStopVerification(currentState.updatedAt || 0);
+        }
     };
     window.addEventListener('click', onGlobalStopClick, true);
+    window.addEventListener('keydown', onGlobalKeyDown, true);
 
     function formatElapsed(ms) {
         const sec = Math.max(0, Math.floor(ms / 1000));
@@ -2824,15 +2882,33 @@ function initActivityPanel() {
 
         if (isWorking && !wasWorkingState) {
             wasWorkingState = true;
+            workingEnteredAt = now;
+            inactiveWatchdogTicks = 0;
             cancelCountAtStart = countVisibleCancelNotices();
         } else if (!isWorking && wasWorkingState) {
             wasWorkingState = false;
+            inactiveWatchdogTicks = 0;
         }
 
-        // Если во время работы в чате появилось новое уведомление об отмене агента — мгновенно переводим в idle
+        // Уровень 1: появилось новое текстовое уведомление об отмене агента
         if (isWorking && countVisibleCancelNotices() > cancelCountAtStart) {
             triggerCancelledIdle(currentState.updatedAt || 0);
             return;
+        }
+
+        // Уровень 3 (DOM-Watchdog): если > 2.5 сек нет обновлений хуков И 5 тиков подряд нет ни shimmer/spin, ни кнопки Stop
+        if (isWorking && (now - workingEnteredAt > 2500) && (now - (currentState.updatedAt || workingEnteredAt) > 2500)) {
+            if (hasLiveAgentActivityInDom()) {
+                inactiveWatchdogTicks = 0;
+            } else {
+                inactiveWatchdogTicks += 1;
+                if (inactiveWatchdogTicks >= 5) {
+                    triggerCancelledIdle(currentState.updatedAt || 0);
+                    return;
+                }
+            }
+        } else {
+            inactiveWatchdogTicks = 0;
         }
 
         elHeaderDot.classList.toggle('working', isWorking);
@@ -2895,12 +2971,14 @@ function initActivityPanel() {
 
     const disposeSelf = () => {
         if (stopClickCheckTimer) clearTimeout(stopClickCheckTimer);
+        if (stopClickCheckTimer2) clearTimeout(stopClickCheckTimer2);
         window.removeEventListener('mousemove', onMouseMove);
         window.removeEventListener('mouseup', onMouseUp);
         window.removeEventListener('mousemove', onThumbMove);
         window.removeEventListener('mouseup', onThumbUp);
         window.removeEventListener('scroll', onGlobalScrollCapture, true);
         window.removeEventListener('click', onGlobalStopClick, true);
+        window.removeEventListener('keydown', onGlobalKeyDown, true);
         window.removeEventListener('resize', onWindowResize);
     };
     window.__ag_activity_panel_dispose = disposeSelf;
