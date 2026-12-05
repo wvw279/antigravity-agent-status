@@ -77,7 +77,7 @@ function enablePluginInConfig() {
 }
 
 console.log('==========================================================');
-console.log('  Installing Agent Status (v1.8.1) for Antigravity');
+console.log('  Installing Agent Status (v1.8.2) for Antigravity');
 console.log('==========================================================\n');
 
 if (!fs.existsSync(PAYLOAD_DIR)) {
@@ -131,4 +131,4 @@ try {
   process.exit(1);
 }
 
-console.log('\n[DONE] Agent Status (v1.8.1) installed successfully!');
+console.log('\n[DONE] Agent Status (v1.8.2) installed successfully!');

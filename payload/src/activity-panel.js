@@ -1,4 +1,4 @@
-// Встроенная правая панель «Статус агента» (v1.8.1 — чистая лента шагов без дублей + мгновенная дневная статистика)
+// Встроенная правая панель «Статус агента» (v1.8.2 — карточка дневной статистики в стиле окна ввода Antigravity)
 function initActivityPanel() {
     const STYLE_ID = 'ag-activity-panel-style';
     const PANEL_ID = 'ag-activity-panel-root';
@@ -1281,17 +1281,54 @@ function initActivityPanel() {
         }
         .ag-act-daily-stats {
             position: absolute;
-            left: 10px;
-            right: 10px;
-            bottom: 12px;
-            text-align: center;
+            left: 14px;
+            right: 14px;
+            bottom: 10px;
+            padding: 10px 14px;
+            border-radius: 16px;
+            background: linear-gradient(180deg, rgba(255, 255, 255, 0.042) 0%, rgba(255, 255, 255, 0.02) 100%);
+            border: 1px solid rgba(255, 255, 255, 0.10);
+            box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 4px 14px rgba(0, 0, 0, 0.28);
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
             font-size: 11px;
-            color: #858694;
+            line-height: 1.2;
+            color: #9b9ca6;
+            font-variant-numeric: tabular-nums;
+            transition: border-color 0.2s ease, background 0.2s ease;
+        }
+        .ag-act-daily-stats:hover {
+            border-color: rgba(255, 255, 255, 0.16);
+        }
+        .ag-act-daily-stats-left {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            color: #8f909c;
+            white-space: nowrap;
+        }
+        .ag-act-daily-stats-dot {
+            width: 6px;
+            height: 6px;
+            border-radius: 50%;
+            background: #d98a3c;
+            opacity: 0.85;
+            flex-shrink: 0;
+        }
+        #${PANEL_ID}.has-custom-accent:not(.theme-blue-lobster) .ag-act-daily-stats-dot {
+            background: var(--ag-accent);
+        }
+        #${PANEL_ID}.theme-blue-lobster .ag-act-daily-stats-dot {
+            background: #60a5fa;
+        }
+        .ag-act-daily-stats-val {
+            color: #cfd0da;
+            font-weight: 500;
             white-space: nowrap;
             overflow: hidden;
             text-overflow: ellipsis;
-            pointer-events: none;
-            font-variant-numeric: tabular-nums;
         }
         #${PANEL_ID}.mode-mini .ag-act-history,
         #${PANEL_ID}.mode-mini .ag-act-daily-stats,
@@ -2537,10 +2574,10 @@ function initActivityPanel() {
         const timeStr = totalSec >= 60
             ? `${Math.round(totalSec / 60)} ${t('statsMin')}`
             : `${totalSec} ${t('statsSec')}`;
-        const label = dailyStats.tasks === 0
-            ? `${t('statsToday')}: 0 ${formatTaskWord(0)}`
-            : `${t('statsToday')}: ${dailyStats.tasks} ${formatTaskWord(dailyStats.tasks)} · ${timeStr}`;
-        dailyStatsEl.textContent = guardEnText(label);
+        const valText = dailyStats.tasks === 0
+            ? guardEnText(`0 ${formatTaskWord(0)}`)
+            : guardEnText(`${dailyStats.tasks} ${formatTaskWord(dailyStats.tasks)} · ${timeStr}`);
+        dailyStatsEl.innerHTML = `<span class="ag-act-daily-stats-left"><span class="ag-act-daily-stats-dot"></span><span>${t('statsToday')}</span></span><span class="ag-act-daily-stats-val">${valText}</span>`;
     }
 
     async function loadDailyStats() {
