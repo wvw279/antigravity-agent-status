@@ -2,6 +2,7 @@
 import path from 'path';
 import os from 'os';
 import http from 'http';
+import https from 'https';
 import crypto from 'crypto';
 import { spawn } from 'child_process';
 import { fileURLToPath } from 'url';
@@ -24,6 +25,7 @@ fs.mkdirSync(dataDir, { recursive: true });
 const STATUS_FILE = path.join(dataDir, 'status.json');
 const LOCAL_STATUS_FILE = path.join(PLUGIN_ROOT, 'data', 'status.json');
 const PREFS_FILE = path.join(dataDir, 'prefs.json');
+const STATS_FILE = path.join(dataDir, 'stats.json');
 const CUSTOM_PRESETS_DIR = path.join(dataDir, 'custom-presets');
 const HTML_FILE = path.join(PLUGIN_ROOT, 'dist', 'app.html');
 const PANEL_JS_FILE = path.join(PLUGIN_ROOT, 'src', 'activity-panel.js');
@@ -227,6 +229,123 @@ function parseDataUri(uri) {
   return { mime: m[1] || 'image/gif', buf: Buffer.from(m[2], 'base64') };
 }
 
+function getLocalDateKey() {
+  const d = new Date();
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+function readDailyStats() {
+  const today = getLocalDateKey();
+  try {
+    if (fs.existsSync(STATS_FILE)) {
+      const parsed = JSON.parse(fs.readFileSync(STATS_FILE, 'utf8'));
+      if (parsed && parsed.date === today) {
+        return {
+          date: today,
+          tasks: Math.max(0, Number(parsed.tasks) || 0),
+          totalMs: Math.max(0, Number(parsed.totalMs) || 0)
+        };
+      }
+    }
+  } catch {}
+  return { date: today, tasks: 0, totalMs: 0 };
+}
+
+function writeDailyStats(stats) {
+  try {
+    fs.mkdirSync(path.dirname(STATS_FILE), { recursive: true });
+    const tmp = STATS_FILE + '.tmp';
+    fs.writeFileSync(tmp, JSON.stringify(stats, null, 2), 'utf8');
+    fs.renameSync(tmp, STATS_FILE);
+  } catch {
+    try { fs.writeFileSync(STATS_FILE, JSON.stringify(stats, null, 2), 'utf8'); } catch {}
+  }
+}
+
+function detectCurrentPanelVersion() {
+  try {
+    if (!fs.existsSync(PANEL_JS_FILE)) return 'v1.8.0';
+    const firstLine = fs.readFileSync(PANEL_JS_FILE, 'utf8').split(/\r?\n/)[0] || '';
+    const m = firstLine.match(/v\d+\.\d+\.\d+/);
+    return m ? m[0] : 'v1.8.0';
+  } catch {
+    return 'v1.8.0';
+  }
+}
+
+function compareSemver(a, b) {
+  const pa = String(a || '').replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
+  const pb = String(b || '').replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
+  for (let i = 0; i < 3; i++) {
+    if ((pa[i] || 0) > (pb[i] || 0)) return 1;
+    if ((pa[i] || 0) < (pb[i] || 0)) return -1;
+  }
+  return 0;
+}
+
+let updateCache = { checkedAt: 0, data: null };
+function fetchLatestGitHubRelease() {
+  return new Promise((resolve) => {
+    const req = https.get(
+      {
+        hostname: 'api.github.com',
+        path: '/repos/wvw279/antigravity-agent-status/releases/latest',
+        headers: {
+          'User-Agent': 'Antigravity-Agent-Status',
+          'Accept': 'application/vnd.github+json'
+        },
+        timeout: 6000
+      },
+      (resp) => {
+        let raw = '';
+        resp.on('data', (c) => { raw += c; });
+        resp.on('end', () => {
+          try {
+            if (resp.statusCode !== 200) return resolve(null);
+            const json = JSON.parse(raw);
+            if (!json || !json.tag_name) return resolve(null);
+            resolve({
+              tag: String(json.tag_name),
+              url: String(json.html_url || 'https://github.com/wvw279/antigravity-agent-status/releases/latest')
+            });
+          } catch {
+            resolve(null);
+          }
+        });
+      }
+    );
+    req.on('timeout', () => { req.destroy(); resolve(null); });
+    req.on('error', () => resolve(null));
+  });
+}
+
+async function getUpdateInfo(force) {
+  const current = detectCurrentPanelVersion();
+  const now = Date.now();
+  if (!force && updateCache.data && (now - updateCache.checkedAt < 6 * 60 * 60 * 1000)) {
+    return {
+      ...updateCache.data,
+      current,
+      hasUpdate: compareSemver(updateCache.data.latest, current) > 0
+    };
+  }
+  const rel = await fetchLatestGitHubRelease();
+  if (!rel) {
+    return { current, latest: current, hasUpdate: false, url: 'https://github.com/wvw279/antigravity-agent-status/releases/latest', offline: true };
+  }
+  const info = {
+    current,
+    latest: rel.tag,
+    hasUpdate: compareSemver(rel.tag, current) > 0,
+    url: rel.url
+  };
+  updateCache = { checkedAt: now, data: info };
+  return info;
+}
+
 const STATUS_PORT = 39229;
 const httpServer = http.createServer(async (req, res) => {
   res.setHeader('Access-Control-Allow-Origin', '*');
@@ -254,7 +373,7 @@ const httpServer = http.createServer(async (req, res) => {
       const patch = await readJsonBody(req, 1024 * 1024);
       const prev = readPrefs();
       const next = { ...prev };
-      const allowedKeys = ['activePreset', 'panelMode', 'savedWidth', 'miniWidth', 'miniHeight', 'userCollapsed', 'tabYRatio', 'langMode'];
+      const allowedKeys = ['activePreset', 'panelMode', 'savedWidth', 'miniWidth', 'miniHeight', 'userCollapsed', 'tabYRatio', 'langMode', 'soundEnabled', 'soundVolume', 'accentColor'];
       for (const k of allowedKeys) {
         if (Object.prototype.hasOwnProperty.call(patch, k)) {
           next[k] = patch[k];
@@ -418,6 +537,43 @@ const httpServer = http.createServer(async (req, res) => {
       res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
       res.end(JSON.stringify({ ok: false }));
     }
+    return;
+  }
+
+  if (reqPath === '/activity-stats' && req.method === 'GET') {
+    res.writeHead(200, {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': 'no-store, no-cache, must-revalidate'
+    });
+    res.end(JSON.stringify(readDailyStats()));
+    return;
+  }
+
+  if (reqPath === '/activity-stats/record' && req.method === 'POST') {
+    try {
+      const body = await readJsonBody(req, 16 * 1024);
+      const durationMs = Math.max(0, Math.min(4 * 60 * 60 * 1000, Number(body?.durationMs) || 0));
+      const st = readDailyStats();
+      st.tasks += 1;
+      st.totalMs += durationMs;
+      writeDailyStats(st);
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify(st));
+    } catch {
+      res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify({ ok: false }));
+    }
+    return;
+  }
+
+  if (reqPath === '/check-update' && req.method === 'GET') {
+    const force = (req.url || '').includes('force=1');
+    const info = await getUpdateInfo(force);
+    res.writeHead(200, {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': 'no-store, no-cache, must-revalidate'
+    });
+    res.end(JSON.stringify(info));
     return;
   }
 

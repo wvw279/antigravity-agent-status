@@ -1,4 +1,4 @@
-// Встроенная правая панель «Статус агента» (v1.7.2 — 3-уровневый детектор отмены + DOM-Watchdog против зависания)
+// Встроенная правая панель «Статус агента» (v1.8.0 — звук с громкостью, RGB-акцент, лента шагов, статистика за день, проверка обновлений)
 function initActivityPanel() {
     const STYLE_ID = 'ag-activity-panel-style';
     const PANEL_ID = 'ag-activity-panel-root';
@@ -14,6 +14,9 @@ function initActivityPanel() {
     const STORAGE_CUSTOM_PRESETS_KEY = 'ag_activity_custom_presets';
     const STORAGE_TAB_Y_KEY = 'ag_activity_tab_y_ratio';
     const STORAGE_LANG_KEY = 'ag_activity_panel_lang';
+    const STORAGE_SOUND_KEY = 'ag_activity_sound_enabled';
+    const STORAGE_SOUND_VOL_KEY = 'ag_activity_sound_volume';
+    const STORAGE_ACCENT_KEY = 'ag_activity_accent_color';
     const VALID_PRESETS = ['spider', 'cat', 'snake', 'koi', 'lobster', 'blue-lobster'];
 
     const I18N = {
@@ -54,7 +57,19 @@ function initActivityPanel() {
             presetSelected: 'Selected ✓',
             presetBlueSecret: 'Blue ⚡',
             deletePresetTitle: 'Delete preset',
-            done: 'Done'
+            done: 'Done',
+            soundLabel: 'Completion sound',
+            soundOff: 'Off',
+            soundOn: 'On',
+            soundTestTitle: 'Test sound',
+            accentLabel: 'Accent color',
+            accentDefault: 'Default',
+            accentResetTitle: 'Reset to default color',
+            updateAvailable: 'Update available',
+            statsToday: 'Today',
+            statsTasks: 'tasks',
+            statsMin: 'm',
+            statsSec: 's'
         },
         ru: {
             title: 'Статус агента',
@@ -93,7 +108,19 @@ function initActivityPanel() {
             presetSelected: 'Выбрано ✓',
             presetBlueSecret: 'Синий ⚡',
             deletePresetTitle: 'Удалить пресет',
-            done: 'Готово'
+            done: 'Готово',
+            soundLabel: 'Звук завершения',
+            soundOff: 'Выкл',
+            soundOn: 'Вкл',
+            soundTestTitle: 'Проверить звук',
+            accentLabel: 'Цвет рамки',
+            accentDefault: 'Стоковый',
+            accentResetTitle: 'Вернуть стоковый цвет',
+            updateAvailable: 'Доступно обновление',
+            statsToday: 'Сегодня',
+            statsTasks: 'задач',
+            statsMin: 'мин',
+            statsSec: 'сек'
         }
     };
 
@@ -249,6 +276,23 @@ function initActivityPanel() {
     try {
         const lm = localStorage.getItem(STORAGE_LANG_KEY);
         if (lm === 'en' || lm === 'ru' || lm === 'auto') langMode = lm;
+    } catch (e) {}
+
+    let soundEnabled = false;
+    try {
+        soundEnabled = localStorage.getItem(STORAGE_SOUND_KEY) === '1';
+    } catch (e) {}
+
+    let soundVolume = 60;
+    try {
+        const sv = parseInt(localStorage.getItem(STORAGE_SOUND_VOL_KEY) || '', 10);
+        if (!Number.isNaN(sv) && sv >= 0 && sv <= 100) soundVolume = sv;
+    } catch (e) {}
+
+    let accentColor = '';
+    try {
+        const ac = localStorage.getItem(STORAGE_ACCENT_KEY) || '';
+        if (/^#[0-9a-fA-F]{6}$/.test(ac)) accentColor = ac;
     } catch (e) {}
 
     function detectAppLanguage() {
@@ -1090,6 +1134,170 @@ function initActivityPanel() {
             box-shadow: 0 0 8px rgba(217, 138, 60, 0.85);
             animation: agActPulse 1.2s ease-in-out infinite;
         }
+        /* ===== v1.8.0: RGB-акцент, звук, лента шагов, дневная статистика, баннер обновлений ===== */
+        #${PANEL_ID}.has-custom-accent:not(.theme-blue-lobster) .ag-act-ring {
+            border-color: rgba(var(--ag-accent-rgb), 0.55);
+            box-shadow: 0 0 34px rgba(var(--ag-accent-rgb), 0.24), inset 0 0 22px rgba(var(--ag-accent-rgb), 0.14);
+        }
+        #${PANEL_ID}.has-custom-accent:not(.theme-blue-lobster) .ag-act-ring.idle-ring {
+            border-color: rgba(var(--ag-accent-rgb), 0.26);
+            box-shadow: 0 0 20px rgba(var(--ag-accent-rgb), 0.10);
+        }
+        #${PANEL_ID}.has-custom-accent:not(.theme-blue-lobster) .ag-act-header-dot.working,
+        #${PANEL_ID}.has-custom-accent:not(.theme-blue-lobster) .ag-act-pulse-dot,
+        #${TAB_ID}.has-custom-accent:not(.theme-blue-lobster) .ag-act-tab-dot.working {
+            background: var(--ag-accent);
+            box-shadow: 0 0 8px rgba(var(--ag-accent-rgb), 0.85);
+        }
+        #${PANEL_ID}.has-custom-accent:not(.theme-blue-lobster) .ag-act-seg-btn.active,
+        #${PANEL_ID}.has-custom-accent:not(.theme-blue-lobster) .ag-act-preset-box.active,
+        #${PANEL_ID}.has-custom-accent:not(.theme-blue-lobster) .ag-act-btn.primary {
+            border-color: rgba(var(--ag-accent-rgb), 0.65);
+            background: rgba(var(--ag-accent-rgb), 0.18);
+            color: var(--ag-accent);
+        }
+        #${PANEL_ID}.has-custom-accent:not(.theme-blue-lobster) .ag-act-preset-input:focus {
+            border-color: rgba(var(--ag-accent-rgb), 0.65);
+        }
+        #${PANEL_ID}.has-custom-accent:not(.theme-blue-lobster) .ag-act-vol-slider {
+            accent-color: var(--ag-accent);
+        }
+        .ag-act-icon-btn.has-update {
+            position: relative;
+        }
+        .ag-act-icon-btn.has-update::after {
+            content: '';
+            position: absolute;
+            top: 3px;
+            right: 3px;
+            width: 6px;
+            height: 6px;
+            border-radius: 50%;
+            background: #4caf50;
+            box-shadow: 0 0 6px rgba(76, 175, 80, 0.9);
+        }
+        .ag-act-update-banner {
+            display: none;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            padding: 7px 10px;
+            border-radius: 8px;
+            border: 1px solid rgba(76, 175, 80, 0.42);
+            background: rgba(76, 175, 80, 0.12);
+            color: #9be5a6;
+            font-size: 11px;
+            font-weight: 500;
+            text-decoration: none;
+            cursor: pointer;
+            transition: background 0.15s ease, border-color 0.15s ease;
+        }
+        .ag-act-update-banner.visible {
+            display: flex;
+        }
+        .ag-act-update-banner:hover {
+            background: rgba(76, 175, 80, 0.22);
+            border-color: rgba(76, 175, 80, 0.7);
+            color: #d4f7d9;
+        }
+        .ag-act-sound-row {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            margin-top: 6px;
+        }
+        .ag-act-vol-slider {
+            flex: 1;
+            min-width: 0;
+            height: 4px;
+            accent-color: #d98a3c;
+            cursor: pointer;
+        }
+        .ag-act-vol-pct {
+            font-size: 10.5px;
+            color: #9b9ca6;
+            min-width: 28px;
+            text-align: right;
+            font-variant-numeric: tabular-nums;
+        }
+        .ag-act-accent-row {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+        .ag-act-color-picker {
+            width: 34px;
+            height: 28px;
+            padding: 2px;
+            border-radius: 7px;
+            border: 1px solid rgba(255, 255, 255, 0.14);
+            background: rgba(255, 255, 255, 0.04);
+            cursor: pointer;
+            flex-shrink: 0;
+        }
+        .ag-act-color-hex {
+            flex: 1;
+            font-size: 11px;
+            color: #b4b5bf;
+            font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        .ag-act-history {
+            width: 100%;
+            max-width: 240px;
+            margin-top: 12px;
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+            padding: 0 6px;
+        }
+        .ag-act-history:empty {
+            display: none;
+        }
+        .ag-act-history-item {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            font-size: 10.5px;
+            line-height: 1.3;
+            color: #7d7e89;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        .ag-act-history-item.current {
+            color: #b8b9c4;
+        }
+        .ag-act-history-mark {
+            flex-shrink: 0;
+            font-size: 9.5px;
+            opacity: 0.78;
+        }
+        .ag-act-history-text {
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        .ag-act-daily-stats {
+            position: absolute;
+            left: 10px;
+            right: 10px;
+            bottom: 10px;
+            text-align: center;
+            font-size: 10.5px;
+            color: #6c6d78;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            pointer-events: none;
+            font-variant-numeric: tabular-nums;
+        }
+        #${PANEL_ID}.mode-mini .ag-act-history,
+        #${PANEL_ID}.mode-mini .ag-act-daily-stats,
+        #${PANEL_ID}.settings-open .ag-act-daily-stats {
+            display: none !important;
+        }
     `;
     document.head.appendChild(style);
 
@@ -1120,6 +1328,7 @@ function initActivityPanel() {
                     <span id="ag-act-detail">Думаю…</span>
                 </div>
                 <div class="ag-act-timer" id="ag-act-timer">00:00</div>
+                <div class="ag-act-history" id="ag-act-history"></div>
             </div>
             <div class="ag-act-view active" id="ag-act-view-idle">
                 <div class="ag-act-ring idle-ring">
@@ -1131,8 +1340,13 @@ function initActivityPanel() {
                 </div>
                 <div class="ag-act-idle-spacer" aria-hidden="true">00:00</div>
             </div>
+            <div class="ag-act-daily-stats" id="ag-act-daily-stats"></div>
             <div class="ag-act-settings" id="ag-act-settings">
                 <div class="ag-act-set-heading" data-i18n="settingsHeading">Настройки панели</div>
+                <a class="ag-act-update-banner" id="ag-act-update-banner" href="https://github.com/wvw279/antigravity-agent-status/releases/latest" target="_blank" rel="noopener noreferrer">
+                    <span id="ag-act-update-text"></span>
+                    <span>↗</span>
+                </a>
                 <div class="ag-act-slot">
                     <div class="ag-act-slot-label">
                         <span data-i18n="modeLabel">Вид панели</span>
@@ -1150,6 +1364,30 @@ function initActivityPanel() {
                         <button class="ag-act-seg-btn" id="ag-act-lang-auto" data-i18n="langAuto" type="button">Авто</button>
                         <button class="ag-act-seg-btn" id="ag-act-lang-en" type="button">EN</button>
                         <button class="ag-act-seg-btn" id="ag-act-lang-ru" type="button">RU</button>
+                    </div>
+                </div>
+                <div class="ag-act-slot">
+                    <div class="ag-act-slot-label">
+                        <span data-i18n="soundLabel">Звук завершения</span>
+                    </div>
+                    <div class="ag-act-seg">
+                        <button class="ag-act-seg-btn" id="ag-act-sound-off" data-i18n="soundOff" type="button">Выкл</button>
+                        <button class="ag-act-seg-btn" id="ag-act-sound-on" data-i18n="soundOn" type="button">Вкл</button>
+                    </div>
+                    <div class="ag-act-sound-row" id="ag-act-sound-vol-row">
+                        <input class="ag-act-vol-slider" id="ag-act-sound-vol" type="range" min="0" max="100" step="5" value="60" />
+                        <span class="ag-act-vol-pct" id="ag-act-sound-vol-pct">60%</span>
+                        <button class="ag-act-btn reset" id="ag-act-sound-test" data-i18n-title="soundTestTitle" type="button" title="Проверить звук">▶</button>
+                    </div>
+                </div>
+                <div class="ag-act-slot">
+                    <div class="ag-act-slot-label">
+                        <span data-i18n="accentLabel">Цвет рамки</span>
+                    </div>
+                    <div class="ag-act-accent-row">
+                        <input class="ag-act-color-picker" id="ag-act-accent-picker" type="color" value="#d98a3c" />
+                        <span class="ag-act-color-hex" id="ag-act-accent-hex">Стоковый</span>
+                        <button class="ag-act-btn reset" id="ag-act-accent-reset" data-i18n-title="accentResetTitle" type="button" title="Вернуть стоковый цвет">↺</button>
                     </div>
                 </div>
                 <div class="ag-act-slot" id="ag-act-slot-working">
@@ -2126,6 +2364,19 @@ function initActivityPanel() {
     const langAutoBtn = document.getElementById('ag-act-lang-auto');
     const langEnBtn = document.getElementById('ag-act-lang-en');
     const langRuBtn = document.getElementById('ag-act-lang-ru');
+    const soundOffBtn = document.getElementById('ag-act-sound-off');
+    const soundOnBtn = document.getElementById('ag-act-sound-on');
+    const soundVolRow = document.getElementById('ag-act-sound-vol-row');
+    const soundVolSlider = document.getElementById('ag-act-sound-vol');
+    const soundVolPct = document.getElementById('ag-act-sound-vol-pct');
+    const soundTestBtn = document.getElementById('ag-act-sound-test');
+    const accentPicker = document.getElementById('ag-act-accent-picker');
+    const accentHexEl = document.getElementById('ag-act-accent-hex');
+    const accentResetBtn = document.getElementById('ag-act-accent-reset');
+    const updateBannerEl = document.getElementById('ag-act-update-banner');
+    const updateTextEl = document.getElementById('ag-act-update-text');
+    const historyEl = document.getElementById('ag-act-history');
+    const dailyStatsEl = document.getElementById('ag-act-daily-stats');
     const slotWorkingEl = document.getElementById('ag-act-slot-working');
     const slotIdleEl = document.getElementById('ag-act-slot-idle');
     const tagWorkingEl = document.getElementById('ag-act-tag-working');
@@ -2136,6 +2387,213 @@ function initActivityPanel() {
     const resetIdleBtn = document.getElementById('ag-act-reset-idle');
     const fileWorkingInput = document.getElementById('ag-act-file-working');
     const fileIdleInput = document.getElementById('ag-act-file-idle');
+
+    // ===== v1.8.0: звук завершения (Web Audio API), RGB-акцент, статистика за день, проверка обновлений =====
+    let audioCtx = null;
+    function playCompletionSound(force) {
+        if (!force && (!soundEnabled || soundVolume <= 0)) return;
+        const vol = Math.max(0, Math.min(1, (soundVolume || 0) / 100));
+        if (vol <= 0 && !force) return;
+        const gainPeak = Math.max(0.02, (vol || 0.4) * 0.24);
+        try {
+            const Ctx = window.AudioContext || window.webkitAudioContext;
+            if (!Ctx) return;
+            if (!audioCtx) audioCtx = new Ctx();
+            if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
+            const t0 = audioCtx.currentTime;
+            // Мягкий кристальный двухнотный аккорд (C6 -> E6)
+            const notes = [
+                { freq: 1046.5, start: 0, dur: 0.28 },
+                { freq: 1318.5, start: 0.09, dur: 0.36 }
+            ];
+            for (const n of notes) {
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(n.freq, t0 + n.start);
+                gain.gain.setValueAtTime(0.0001, t0 + n.start);
+                gain.gain.linearRampToValueAtTime(gainPeak, t0 + n.start + 0.015);
+                gain.gain.exponentialRampToValueAtTime(0.0001, t0 + n.start + n.dur);
+                osc.connect(gain);
+                gain.connect(audioCtx.destination);
+                osc.start(t0 + n.start);
+                osc.stop(t0 + n.start + n.dur + 0.02);
+            }
+        } catch (e) {}
+    }
+
+    function updateSoundUI() {
+        if (soundOffBtn) soundOffBtn.classList.toggle('active', !soundEnabled);
+        if (soundOnBtn) soundOnBtn.classList.toggle('active', soundEnabled);
+        if (soundVolSlider) soundVolSlider.value = String(soundVolume);
+        if (soundVolPct) soundVolPct.textContent = soundVolume + '%';
+        if (soundVolRow) soundVolRow.style.opacity = soundEnabled ? '1' : '0.45';
+    }
+
+    function setSoundEnabled(next, persist) {
+        soundEnabled = !!next;
+        if (persist !== false) {
+            try { localStorage.setItem(STORAGE_SOUND_KEY, soundEnabled ? '1' : '0'); } catch (e) {}
+            savePrefsToServer({ soundEnabled });
+        }
+        updateSoundUI();
+    }
+
+    function setSoundVolume(nextVol, persist) {
+        const v = Math.max(0, Math.min(100, Math.round(Number(nextVol) || 0)));
+        soundVolume = v;
+        if (persist !== false) {
+            try { localStorage.setItem(STORAGE_SOUND_VOL_KEY, String(soundVolume)); } catch (e) {}
+            savePrefsToServer({ soundVolume });
+        }
+        updateSoundUI();
+    }
+
+    function hexToRgbTriplet(hex) {
+        const m = String(hex || '').match(/^#([0-9a-fA-F]{2})([0-9a-fA-F]{2})([0-9a-fA-F]{2})$/);
+        if (!m) return '';
+        return `${parseInt(m[1], 16)}, ${parseInt(m[2], 16)}, ${parseInt(m[3], 16)}`;
+    }
+
+    function applyAccentColor() {
+        const valid = /^#[0-9a-fA-F]{6}$/.test(accentColor);
+        panel.classList.toggle('has-custom-accent', valid);
+        tab.classList.toggle('has-custom-accent', valid);
+        if (valid) {
+            const rgb = hexToRgbTriplet(accentColor);
+            panel.style.setProperty('--ag-accent', accentColor);
+            panel.style.setProperty('--ag-accent-rgb', rgb);
+            tab.style.setProperty('--ag-accent', accentColor);
+            tab.style.setProperty('--ag-accent-rgb', rgb);
+            if (accentPicker) accentPicker.value = accentColor;
+            if (accentHexEl) accentHexEl.textContent = accentColor.toUpperCase();
+        } else {
+            panel.style.removeProperty('--ag-accent');
+            panel.style.removeProperty('--ag-accent-rgb');
+            tab.style.removeProperty('--ag-accent');
+            tab.style.removeProperty('--ag-accent-rgb');
+            if (accentPicker) accentPicker.value = '#d98a3c';
+            if (accentHexEl) accentHexEl.textContent = t('accentDefault');
+        }
+    }
+
+    function setAccentColor(nextHex, persist) {
+        accentColor = /^#[0-9a-fA-F]{6}$/.test(String(nextHex || '')) ? String(nextHex) : '';
+        if (persist !== false) {
+            try { localStorage.setItem(STORAGE_ACCENT_KEY, accentColor); } catch (e) {}
+            savePrefsToServer({ accentColor });
+        }
+        applyAccentColor();
+    }
+
+    if (soundOffBtn) soundOffBtn.addEventListener('click', () => setSoundEnabled(false, true));
+    if (soundOnBtn) soundOnBtn.addEventListener('click', () => setSoundEnabled(true, true));
+    if (soundVolSlider) {
+        soundVolSlider.addEventListener('input', () => setSoundVolume(soundVolSlider.value, false));
+        soundVolSlider.addEventListener('change', () => setSoundVolume(soundVolSlider.value, true));
+    }
+    if (soundTestBtn) soundTestBtn.addEventListener('click', () => playCompletionSound(true));
+    if (accentPicker) {
+        accentPicker.addEventListener('input', () => setAccentColor(accentPicker.value, false));
+        accentPicker.addEventListener('change', () => setAccentColor(accentPicker.value, true));
+    }
+    if (accentResetBtn) accentResetBtn.addEventListener('click', () => setAccentColor('', true));
+
+    let dailyStats = { tasks: 0, totalMs: 0 };
+    function renderDailyStats() {
+        if (!dailyStatsEl) return;
+        if (!dailyStats.tasks) {
+            dailyStatsEl.textContent = '';
+            return;
+        }
+        const totalSec = Math.max(0, Math.round(dailyStats.totalMs / 1000));
+        const timeStr = totalSec >= 60
+            ? `${Math.round(totalSec / 60)} ${t('statsMin')}`
+            : `${totalSec} ${t('statsSec')}`;
+        dailyStatsEl.textContent = `${t('statsToday')}: ${dailyStats.tasks} ${t('statsTasks')} · ${timeStr}`;
+    }
+
+    async function loadDailyStats() {
+        try {
+            const resp = await fetchFromAnyServer('/activity-stats');
+            const st = await resp.json();
+            if (st && typeof st.tasks === 'number') {
+                dailyStats = { tasks: st.tasks, totalMs: Number(st.totalMs) || 0 };
+                renderDailyStats();
+            }
+        } catch (e) {}
+    }
+
+    async function recordCompletedTask(durationMs) {
+        try {
+            const resp = await fetchFromAnyServer('/activity-stats/record', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ durationMs })
+            });
+            const st = await resp.json();
+            if (st && typeof st.tasks === 'number') {
+                dailyStats = { tasks: st.tasks, totalMs: Number(st.totalMs) || 0 };
+                renderDailyStats();
+            }
+        } catch (e) {}
+    }
+
+    let updateInfoState = null;
+    function renderUpdateBanner() {
+        if (!updateBannerEl || !updateTextEl) return;
+        const hasUpd = !!(updateInfoState && updateInfoState.hasUpdate && updateInfoState.latest);
+        updateBannerEl.classList.toggle('visible', hasUpd);
+        if (settingsBtn) settingsBtn.classList.toggle('has-update', hasUpd);
+        if (hasUpd) {
+            updateBannerEl.href = updateInfoState.url || 'https://github.com/wvw279/antigravity-agent-status/releases/latest';
+            updateTextEl.textContent = `${t('updateAvailable')}: ${updateInfoState.latest}`;
+        }
+    }
+
+    async function checkForUpdates() {
+        try {
+            const resp = await fetchFromAnyServer('/check-update');
+            const info = await resp.json();
+            if (info && typeof info.hasUpdate === 'boolean') {
+                updateInfoState = info;
+                renderUpdateBanner();
+            }
+        } catch (e) {}
+    }
+
+    let stepHistory = [];
+    function renderStepHistory() {
+        if (!historyEl) return;
+        if (!stepHistory.length) {
+            historyEl.innerHTML = '';
+            return;
+        }
+        historyEl.innerHTML = '';
+        stepHistory.forEach((rawText, idx) => {
+            const isLast = idx === stepHistory.length - 1;
+            const item = document.createElement('div');
+            item.className = 'ag-act-history-item' + (isLast ? ' current' : '');
+            const mark = document.createElement('span');
+            mark.className = 'ag-act-history-mark';
+            mark.textContent = isLast ? '●' : '✓';
+            const txt = document.createElement('span');
+            txt.className = 'ag-act-history-text';
+            txt.textContent = localizeStatusDetail(rawText);
+            item.appendChild(mark);
+            item.appendChild(txt);
+            historyEl.appendChild(item);
+        });
+    }
+
+    function pushStepHistory(rawText) {
+        const s = String(rawText || '').trim();
+        if (!s) return;
+        if (stepHistory.length > 0 && stepHistory[stepHistory.length - 1] === s) return;
+        stepHistory.push(s);
+        if (stepHistory.length > 4) stepHistory = stepHistory.slice(-4);
+        renderStepHistory();
+    }
 
     const updateLangButtons = () => {
         if (langAutoBtn) langAutoBtn.classList.toggle('active', langMode === 'auto');
@@ -2172,6 +2630,11 @@ function initActivityPanel() {
             btn.title = nm ? `${t('deletePresetTitle')} «${nm}»` : t('deletePresetTitle');
         });
         updateLangButtons();
+        updateSoundUI();
+        applyAccentColor();
+        renderDailyStats();
+        renderUpdateBanner();
+        renderStepHistory();
         updatePresetThemeAndUI();
         renderStatus();
     };
@@ -2340,6 +2803,18 @@ function initActivityPanel() {
                 langMode = prefs.langMode;
                 effectiveLang = langMode === 'auto' ? detectAppLanguage() : langMode;
                 try { localStorage.setItem(STORAGE_LANG_KEY, langMode); } catch (e) {}
+            }
+            if (typeof prefs.soundEnabled === 'boolean') {
+                soundEnabled = prefs.soundEnabled;
+                try { localStorage.setItem(STORAGE_SOUND_KEY, soundEnabled ? '1' : '0'); } catch (e) {}
+            }
+            if (typeof prefs.soundVolume === 'number' && prefs.soundVolume >= 0 && prefs.soundVolume <= 100) {
+                soundVolume = Math.round(prefs.soundVolume);
+                try { localStorage.setItem(STORAGE_SOUND_VOL_KEY, String(soundVolume)); } catch (e) {}
+            }
+            if (typeof prefs.accentColor === 'string') {
+                accentColor = /^#[0-9a-fA-F]{6}$/.test(prefs.accentColor) ? prefs.accentColor : '';
+                try { localStorage.setItem(STORAGE_ACCENT_KEY, accentColor); } catch (e) {}
             }
             renderCustomPresetsList();
             applyTranslations();
@@ -2720,6 +3195,7 @@ function initActivityPanel() {
     let inFlight = false;
     let wasWorkingState = false;
     let workingEnteredAt = 0;
+    let lastWorkingStartedAt = 0;
     let cancelCountAtStart = 0;
     let lastCancelResetUpdatedAt = 0;
     let inactiveWatchdogTicks = 0;
@@ -2883,11 +3359,21 @@ function initActivityPanel() {
         if (isWorking && !wasWorkingState) {
             wasWorkingState = true;
             workingEnteredAt = now;
+            lastWorkingStartedAt = currentState.startedAt || now;
             inactiveWatchdogTicks = 0;
+            stepHistory = [];
+            renderStepHistory();
             cancelCountAtStart = countVisibleCancelNotices();
         } else if (!isWorking && wasWorkingState) {
+            const elapsedMs = Math.max(0, now - (lastWorkingStartedAt || workingEnteredAt || now));
             wasWorkingState = false;
             inactiveWatchdogTicks = 0;
+            if (elapsedMs >= 5000) {
+                playCompletionSound(false);
+            }
+            if (elapsedMs >= 1500) {
+                recordCompletedTask(elapsedMs);
+            }
         }
 
         // Уровень 1: появилось новое текстовое уведомление об отмене агента
@@ -2926,8 +3412,11 @@ function initActivityPanel() {
             } else {
                 const isGeneric = !hookDetail || hookDetail === 'Думаю…' || hookDetail === 'Обрабатываю…' || hookDetail === 'Работаю…';
                 const liveDom = isGeneric ? readLiveDomStatus() : '';
-                elDetail.textContent = localizeStatusDetail(liveDom || hookDetail);
+                const finalRaw = liveDom || hookDetail;
+                elDetail.textContent = localizeStatusDetail(finalRaw);
+                if (finalRaw) pushStepHistory(finalRaw);
             }
+            lastWorkingStartedAt = currentState.startedAt || lastWorkingStartedAt || now;
             elTimer.textContent = formatElapsed(now - (currentState.startedAt || now));
         } else {
             elWorking.classList.remove('active');
@@ -2960,6 +3449,8 @@ function initActivityPanel() {
 
     applyTranslations();
     ensureAssetsLoaded();
+    loadDailyStats();
+    setTimeout(checkForUpdates, 8000);
     pollStatus();
     window.__ag_activity_panel_poll = setInterval(pollStatus, 450);
     window.__ag_activity_panel_tick = setInterval(() => {

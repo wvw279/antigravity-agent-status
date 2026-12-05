@@ -20,6 +20,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const PLUGIN_ROOT = __dirname;
 const PATCHER_FILE = path.join(PLUGIN_ROOT, 'patch-asar.mjs');
+const COMMUNITY_MODS_PATCHER = path.join(os.homedir(), '.gemini', 'config', 'antigravity-mods', 'auto-patcher.mjs');
 
 let dataDir = process.env.PLUGIN_DATA || path.join(os.homedir(), '.gemini', 'antigravity', 'plugin_data', 'activity-indicator');
 for (const arg of process.argv.slice(2)) {
@@ -138,6 +139,27 @@ $n.Dispose()
   } catch {}
 }
 
+function runCommunityModsPatcher() {
+  if (!fs.existsSync(COMMUNITY_MODS_PATCHER)) return { present: false, healed: false };
+  try {
+    const res = spawnSync(
+      process.execPath,
+      [COMMUNITY_MODS_PATCHER, '--no-kill'],
+      { encoding: 'utf8', windowsHide: true, timeout: 45000 }
+    );
+    const out = (res.stdout || '') + '\n' + (res.stderr || '');
+    const healed = res.status === 0 && /Patched app\.asar|Patched and verified main\.js/i.test(out);
+    if (healed) {
+      logLine('Community antigravity-mods auto-healed alongside Agent Status.');
+    } else if (res.status !== 0) {
+      logLine(`Community antigravity-mods check exited with code=${res.status}: ${out.trim().slice(0, 220)}`);
+    }
+    return { present: true, healed, status: res.status };
+  } catch (e) {
+    return { present: true, healed: false, error: e?.message };
+  }
+}
+
 function runPatchOnce() {
   const res = spawnSync(
     process.execPath,
@@ -164,14 +186,20 @@ async function main() {
   process.on('SIGINT', () => { releaseLock(); process.exit(0); });
   process.on('SIGTERM', () => { releaseLock(); process.exit(0); });
 
+  // Сначала проверяем сторонние моды (quota/context/emoji), если они установлены на этом ПК,
+  // чтобы их патч dist/languageServer.js прошёл до нашего патча dist/preload.js
+  const modsRes = runCommunityModsPatcher();
+
   const first = runPatchOnce();
   if (first.code === 0) {
     writeState({
-      state: 'ok',
+      state: modsRes.healed ? 'healed' : 'ok',
+      healedAt: modsRes.healed ? Date.now() : undefined,
       antigravityVersion: first.info.agVersion || '',
       asarPath: first.info.asarPath || '',
       preloadRelPath: first.info.preloadRelPath || 'dist/preload.js'
     });
+    if (modsRes.healed) showWindowsTrayNotice(first.info.agVersion);
     releaseLock();
     process.exit(0);
   }
@@ -202,6 +230,7 @@ async function main() {
     const deadline = Date.now() + maxWaitMs;
     while (Date.now() < deadline) {
       await sleep(3000);
+      runCommunityModsPatcher();
       const attempt = runPatchOnce();
       if (attempt.code === 2 || attempt.code === 0) {
         logLine(`Deferred auto-patch succeeded (code=${attempt.code}, Antigravity ${attempt.info.agVersion || 'unknown'})`);

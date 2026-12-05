@@ -1,4 +1,4 @@
-Agent Status Panel (v1.7.2) for Antigravity
+Agent Status Panel (v1.8.0) for Antigravity
 ===============================================
 
 Features:
