@@ -1,4 +1,4 @@
-// Встроенная правая панель «Статус агента» (v1.8.3 — убрана дублирующаяся лента шагов под таймером)
+// Встроенная правая панель «Статус агента» (v1.8.4 — кнопка «Применить» для RGB-палитры цвета)
 function initActivityPanel() {
     const STYLE_ID = 'ag-activity-panel-style';
     const PANEL_ID = 'ag-activity-panel-root';
@@ -64,6 +64,8 @@ function initActivityPanel() {
             soundTestTitle: 'Test sound',
             accentLabel: 'Accent color',
             accentDefault: 'Default',
+            accentApply: 'Apply',
+            accentApplied: 'Saved ✓',
             accentResetTitle: 'Reset to default color',
             updateAvailable: 'Update available',
             statsToday: 'Today',
@@ -115,6 +117,8 @@ function initActivityPanel() {
             soundTestTitle: 'Проверить звук',
             accentLabel: 'Цвет рамки',
             accentDefault: 'Стоковый',
+            accentApply: 'Применить',
+            accentApplied: 'Готово ✓',
             accentResetTitle: 'Вернуть стоковый цвет',
             updateAvailable: 'Доступно обновление',
             statsToday: 'Сегодня',
@@ -1237,12 +1241,20 @@ function initActivityPanel() {
         }
         .ag-act-color-hex {
             flex: 1;
+            min-width: 0;
             font-size: 11px;
             color: #b4b5bf;
             font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
             white-space: nowrap;
             overflow: hidden;
             text-overflow: ellipsis;
+        }
+        .ag-act-accent-apply-btn {
+            height: 28px;
+            padding: 0 10px;
+            flex: 0 0 auto;
+            white-space: nowrap;
+            font-size: 11px;
         }
         .ag-act-history {
             width: 100%;
@@ -1423,6 +1435,7 @@ function initActivityPanel() {
                     <div class="ag-act-accent-row">
                         <input class="ag-act-color-picker" id="ag-act-accent-picker" type="color" value="#d98a3c" />
                         <span class="ag-act-color-hex" id="ag-act-accent-hex">Стоковый</span>
+                        <button class="ag-act-btn ag-act-accent-apply-btn" id="ag-act-accent-apply" data-i18n="accentApply" type="button">Применить</button>
                         <button class="ag-act-btn reset" id="ag-act-accent-reset" data-i18n-title="accentResetTitle" type="button" title="Вернуть стоковый цвет">↺</button>
                     </div>
                 </div>
@@ -2408,6 +2421,7 @@ function initActivityPanel() {
     const soundTestBtn = document.getElementById('ag-act-sound-test');
     const accentPicker = document.getElementById('ag-act-accent-picker');
     const accentHexEl = document.getElementById('ag-act-accent-hex');
+    const accentApplyBtn = document.getElementById('ag-act-accent-apply');
     const accentResetBtn = document.getElementById('ag-act-accent-reset');
     const updateBannerEl = document.getElementById('ag-act-update-banner');
     const updateTextEl = document.getElementById('ag-act-update-text');
@@ -2528,9 +2542,24 @@ function initActivityPanel() {
         soundVolSlider.addEventListener('change', () => setSoundVolume(soundVolSlider.value, true));
     }
     if (soundTestBtn) soundTestBtn.addEventListener('click', () => playCompletionSound(true));
+    let accentApplyTimer = 0;
     if (accentPicker) {
         accentPicker.addEventListener('input', () => setAccentColor(accentPicker.value, false));
         accentPicker.addEventListener('change', () => setAccentColor(accentPicker.value, true));
+    }
+    if (accentApplyBtn) {
+        accentApplyBtn.addEventListener('click', () => {
+            if (accentPicker) {
+                accentPicker.blur();
+                setAccentColor(accentPicker.value, true);
+            }
+            accentApplyBtn.textContent = t('accentApplied');
+            if (accentApplyTimer) clearTimeout(accentApplyTimer);
+            accentApplyTimer = setTimeout(() => {
+                accentApplyTimer = 0;
+                accentApplyBtn.textContent = t('accentApply');
+            }, 1200);
+        });
     }
     if (accentResetBtn) accentResetBtn.addEventListener('click', () => setAccentColor('', true));
 
