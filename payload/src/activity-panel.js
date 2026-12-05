@@ -1,4 +1,4 @@
-// Встроенная правая панель «Статус агента» (v1.8.0 — звук с громкостью, RGB-акцент, лента шагов, статистика за день, проверка обновлений)
+// Встроенная правая панель «Статус агента» (v1.8.1 — чистая лента шагов без дублей + мгновенная дневная статистика)
 function initActivityPanel() {
     const STYLE_ID = 'ag-activity-panel-style';
     const PANEL_ID = 'ag-activity-panel-root';
@@ -1283,10 +1283,10 @@ function initActivityPanel() {
             position: absolute;
             left: 10px;
             right: 10px;
-            bottom: 10px;
+            bottom: 12px;
             text-align: center;
-            font-size: 10.5px;
-            color: #6c6d78;
+            font-size: 11px;
+            color: #858694;
             white-space: nowrap;
             overflow: hidden;
             text-overflow: ellipsis;
@@ -2499,32 +2499,74 @@ function initActivityPanel() {
     }
     if (accentResetBtn) accentResetBtn.addEventListener('click', () => setAccentColor('', true));
 
-    let dailyStats = { tasks: 0, totalMs: 0 };
+    const STORAGE_STATS_KEY = 'ag_activity_daily_stats_v1';
+    function getTodayDateKey() {
+        const d = new Date();
+        return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    }
+    function formatTaskWord(n) {
+        if (effectiveLang !== 'ru') return n === 1 ? 'task' : 'tasks';
+        const mod100 = n % 100;
+        const mod10 = n % 10;
+        if (mod100 >= 11 && mod100 <= 14) return 'задач';
+        if (mod10 === 1) return 'задача';
+        if (mod10 >= 2 && mod10 <= 4) return 'задачи';
+        return 'задач';
+    }
+    let dailyStats = { date: getTodayDateKey(), tasks: 0, totalMs: 0 };
+    try {
+        const savedSt = JSON.parse(localStorage.getItem(STORAGE_STATS_KEY) || 'null');
+        if (savedSt && savedSt.date === dailyStats.date) {
+            dailyStats.tasks = Math.max(0, Number(savedSt.tasks) || 0);
+            dailyStats.totalMs = Math.max(0, Number(savedSt.totalMs) || 0);
+        }
+    } catch (e) {}
+
+    function persistLocalStats() {
+        try { localStorage.setItem(STORAGE_STATS_KEY, JSON.stringify(dailyStats)); } catch (e) {}
+    }
+
     function renderDailyStats() {
         if (!dailyStatsEl) return;
-        if (!dailyStats.tasks) {
-            dailyStatsEl.textContent = '';
-            return;
+        const today = getTodayDateKey();
+        if (dailyStats.date !== today) {
+            dailyStats = { date: today, tasks: 0, totalMs: 0 };
+            persistLocalStats();
         }
         const totalSec = Math.max(0, Math.round(dailyStats.totalMs / 1000));
         const timeStr = totalSec >= 60
             ? `${Math.round(totalSec / 60)} ${t('statsMin')}`
             : `${totalSec} ${t('statsSec')}`;
-        dailyStatsEl.textContent = `${t('statsToday')}: ${dailyStats.tasks} ${t('statsTasks')} · ${timeStr}`;
+        const label = dailyStats.tasks === 0
+            ? `${t('statsToday')}: 0 ${formatTaskWord(0)}`
+            : `${t('statsToday')}: ${dailyStats.tasks} ${formatTaskWord(dailyStats.tasks)} · ${timeStr}`;
+        dailyStatsEl.textContent = guardEnText(label);
     }
 
     async function loadDailyStats() {
+        renderDailyStats();
         try {
             const resp = await fetchFromAnyServer('/activity-stats');
             const st = await resp.json();
-            if (st && typeof st.tasks === 'number') {
-                dailyStats = { tasks: st.tasks, totalMs: Number(st.totalMs) || 0 };
+            if (st && st.date === getTodayDateKey() && typeof st.tasks === 'number') {
+                if (st.tasks >= dailyStats.tasks) {
+                    dailyStats = { date: st.date, tasks: st.tasks, totalMs: Number(st.totalMs) || 0 };
+                    persistLocalStats();
+                }
                 renderDailyStats();
             }
         } catch (e) {}
     }
 
     async function recordCompletedTask(durationMs) {
+        const today = getTodayDateKey();
+        if (dailyStats.date !== today) {
+            dailyStats = { date: today, tasks: 0, totalMs: 0 };
+        }
+        dailyStats.tasks += 1;
+        dailyStats.totalMs += Math.max(0, Number(durationMs) || 0);
+        persistLocalStats();
+        renderDailyStats();
         try {
             const resp = await fetchFromAnyServer('/activity-stats/record', {
                 method: 'POST',
@@ -2532,8 +2574,9 @@ function initActivityPanel() {
                 body: JSON.stringify({ durationMs })
             });
             const st = await resp.json();
-            if (st && typeof st.tasks === 'number') {
-                dailyStats = { tasks: st.tasks, totalMs: Number(st.totalMs) || 0 };
+            if (st && st.date === today && typeof st.tasks === 'number' && st.tasks >= dailyStats.tasks) {
+                dailyStats = { date: st.date, tasks: st.tasks, totalMs: Number(st.totalMs) || 0 };
+                persistLocalStats();
                 renderDailyStats();
             }
         } catch (e) {}
@@ -2565,18 +2608,19 @@ function initActivityPanel() {
     let stepHistory = [];
     function renderStepHistory() {
         if (!historyEl) return;
-        if (!stepHistory.length) {
+        // Показываем только уже завершённые предыдущие шаги (без дублирования текущего статуса над таймером)
+        const prevSteps = stepHistory.slice(0, -1).slice(-3);
+        if (!prevSteps.length) {
             historyEl.innerHTML = '';
             return;
         }
         historyEl.innerHTML = '';
-        stepHistory.forEach((rawText, idx) => {
-            const isLast = idx === stepHistory.length - 1;
+        prevSteps.forEach((rawText) => {
             const item = document.createElement('div');
-            item.className = 'ag-act-history-item' + (isLast ? ' current' : '');
+            item.className = 'ag-act-history-item';
             const mark = document.createElement('span');
             mark.className = 'ag-act-history-mark';
-            mark.textContent = isLast ? '●' : '✓';
+            mark.textContent = '✓';
             const txt = document.createElement('span');
             txt.className = 'ag-act-history-text';
             txt.textContent = localizeStatusDetail(rawText);
@@ -2591,7 +2635,7 @@ function initActivityPanel() {
         if (!s) return;
         if (stepHistory.length > 0 && stepHistory[stepHistory.length - 1] === s) return;
         stepHistory.push(s);
-        if (stepHistory.length > 4) stepHistory = stepHistory.slice(-4);
+        if (stepHistory.length > 5) stepHistory = stepHistory.slice(-5);
         renderStepHistory();
     }
 
