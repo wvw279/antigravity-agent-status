@@ -1,6 +1,6 @@
 # Agent Status for Antigravity
 
-![Version](https://img.shields.io/badge/version-v1.8.2-d98a3c?style=flat-square)
+![Version](https://img.shields.io/badge/version-v1.8.3-d98a3c?style=flat-square)
 ![Antigravity](https://img.shields.io/badge/Antigravity-2.38.0%20tested-4caf50?style=flat-square)
 ![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11-2b2b34?style=flat-square)
 ![License](https://img.shields.io/badge/license-MIT-4caf50?style=flat-square)
@@ -29,7 +29,7 @@ Requires no third-party patchers or extensions — works out of the box and auto
 - **Persistent disk storage:** your selected preset, custom presets, panel mode, dimensions, and tab position are saved locally on disk and preserved across restarts.
 - **Completion sound & volume control:** optional gentle chime when a task finishes (≥ 5s) with its own toggle, volume slider (`0–100%`), and test button.
 - **Custom RGB accent color:** pick any accent color for the ring glow and UI controls, or reset to the default theme in one click.
-- **Live step feed & daily stats (Full mode):** compact timeline of recent actions plus a daily counter of completed tasks and active time.
+- **Daily stats card (Full mode):** sleek composer-styled card at the bottom showing completed tasks and active time for today.
 - **Built-in auto-patcher & GitHub update check:** self-heals after Antigravity updates and notifies you when a newer release is available.
 
 ---
@@ -96,7 +96,7 @@ Run **`INSTALL.bat`** (or **`UNINSTALL.bat`**) and click **Uninstall** — the i
 - **Постоянное сохранение на диск:** выбранный пресет, созданные пользовательские пресеты, режим панели, размеры и позиция язычка сохраняются локально и не пропадают после перезапуска Antigravity.
 - **Звук завершения и своя громкость:** отключаемый мягкий звуковой сигнал по завершении задач (≥ 5 сек) с отдельным ползунком громкости (`0–100%`) и кнопкой проверки `▶`.
 - **RGB-палитра цвета рамки:** выбор любого цвета свечения кольца и элементов интерфейса + мгновенный возврат к стоковому цвету.
-- **Лента последних шагов и статистика за день (Полный режим):** компактная история шагов текущей задачи и дневной счётчик задач и времени работы.
+- **Карточка статистики за день (Полный режим):** стильная карточка внизу панели в стиле окна ввода со счётчиком выполненных задач и времени работы за сегодня.
 - **Умный автопатчер и проверка обновлений с GitHub:** сам восстанавливает панель после обновлений Antigravity и сообщает о выходе новой версии.
 
 ---

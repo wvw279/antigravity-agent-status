@@ -1,4 +1,4 @@
-// Встроенная правая панель «Статус агента» (v1.8.2 — карточка дневной статистики в стиле окна ввода Antigravity)
+// Встроенная правая панель «Статус агента» (v1.8.3 — убрана дублирующаяся лента шагов под таймером)
 function initActivityPanel() {
     const STYLE_ID = 'ag-activity-panel-style';
     const PANEL_ID = 'ag-activity-panel-root';
@@ -1365,7 +1365,6 @@ function initActivityPanel() {
                     <span id="ag-act-detail">Думаю…</span>
                 </div>
                 <div class="ag-act-timer" id="ag-act-timer">00:00</div>
-                <div class="ag-act-history" id="ag-act-history"></div>
             </div>
             <div class="ag-act-view active" id="ag-act-view-idle">
                 <div class="ag-act-ring idle-ring">
@@ -2412,7 +2411,6 @@ function initActivityPanel() {
     const accentResetBtn = document.getElementById('ag-act-accent-reset');
     const updateBannerEl = document.getElementById('ag-act-update-banner');
     const updateTextEl = document.getElementById('ag-act-update-text');
-    const historyEl = document.getElementById('ag-act-history');
     const dailyStatsEl = document.getElementById('ag-act-daily-stats');
     const slotWorkingEl = document.getElementById('ag-act-slot-working');
     const slotIdleEl = document.getElementById('ag-act-slot-idle');
@@ -2642,40 +2640,6 @@ function initActivityPanel() {
         } catch (e) {}
     }
 
-    let stepHistory = [];
-    function renderStepHistory() {
-        if (!historyEl) return;
-        // Показываем только уже завершённые предыдущие шаги (без дублирования текущего статуса над таймером)
-        const prevSteps = stepHistory.slice(0, -1).slice(-3);
-        if (!prevSteps.length) {
-            historyEl.innerHTML = '';
-            return;
-        }
-        historyEl.innerHTML = '';
-        prevSteps.forEach((rawText) => {
-            const item = document.createElement('div');
-            item.className = 'ag-act-history-item';
-            const mark = document.createElement('span');
-            mark.className = 'ag-act-history-mark';
-            mark.textContent = '✓';
-            const txt = document.createElement('span');
-            txt.className = 'ag-act-history-text';
-            txt.textContent = localizeStatusDetail(rawText);
-            item.appendChild(mark);
-            item.appendChild(txt);
-            historyEl.appendChild(item);
-        });
-    }
-
-    function pushStepHistory(rawText) {
-        const s = String(rawText || '').trim();
-        if (!s) return;
-        if (stepHistory.length > 0 && stepHistory[stepHistory.length - 1] === s) return;
-        stepHistory.push(s);
-        if (stepHistory.length > 5) stepHistory = stepHistory.slice(-5);
-        renderStepHistory();
-    }
-
     const updateLangButtons = () => {
         if (langAutoBtn) langAutoBtn.classList.toggle('active', langMode === 'auto');
         if (langEnBtn) langEnBtn.classList.toggle('active', langMode === 'en');
@@ -2715,7 +2679,6 @@ function initActivityPanel() {
         applyAccentColor();
         renderDailyStats();
         renderUpdateBanner();
-        renderStepHistory();
         updatePresetThemeAndUI();
         renderStatus();
     };
@@ -3442,8 +3405,6 @@ function initActivityPanel() {
             workingEnteredAt = now;
             lastWorkingStartedAt = currentState.startedAt || now;
             inactiveWatchdogTicks = 0;
-            stepHistory = [];
-            renderStepHistory();
             cancelCountAtStart = countVisibleCancelNotices();
         } else if (!isWorking && wasWorkingState) {
             const elapsedMs = Math.max(0, now - (lastWorkingStartedAt || workingEnteredAt || now));
@@ -3493,9 +3454,7 @@ function initActivityPanel() {
             } else {
                 const isGeneric = !hookDetail || hookDetail === 'Думаю…' || hookDetail === 'Обрабатываю…' || hookDetail === 'Работаю…';
                 const liveDom = isGeneric ? readLiveDomStatus() : '';
-                const finalRaw = liveDom || hookDetail;
-                elDetail.textContent = localizeStatusDetail(finalRaw);
-                if (finalRaw) pushStepHistory(finalRaw);
+                elDetail.textContent = localizeStatusDetail(liveDom || hookDetail);
             }
             lastWorkingStartedAt = currentState.startedAt || lastWorkingStartedAt || now;
             elTimer.textContent = formatElapsed(now - (currentState.startedAt || now));
