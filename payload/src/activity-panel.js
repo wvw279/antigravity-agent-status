@@ -1,4 +1,4 @@
-// Встроенная правая панель «Статус агента» (v1.8.4 — кнопка «Применить» для RGB-палитры цвета)
+// Встроенная правая панель «Статус агента» (v1.8.5 — адаптация верхнего стыка под тонкую шапку Antigravity 2.39.0)
 function initActivityPanel() {
     const STYLE_ID = 'ag-activity-panel-style';
     const PANEL_ID = 'ag-activity-panel-root';
@@ -1561,39 +1561,44 @@ function initActivityPanel() {
         let frameRightInset = 8;
         let frameBottomInset = 8;
         try {
-            const stack = document.elementsFromPoint(Math.round(vw * 0.5), Math.min(vh - 60, fallbackTop + 80)) || [];
+            const stack = document.elementsFromPoint(Math.round(vw * 0.5), Math.min(vh - 60, Math.max(120, fallbackTop + 80))) || [];
+            let best = null;
             for (const el of stack) {
                 if (!el || el.nodeType !== 1 || el === document.body || el === document.documentElement) continue;
                 if (el === panel || panel.contains(el)) continue;
                 const r = el.getBoundingClientRect();
                 const rightGap = vw - r.right;
                 const bottomGap = vh - r.bottom;
-                if (r.top >= 60 && r.top <= 105 && r.height > vh * 0.65 && rightGap >= 2 && rightGap <= 24) {
-                    frameTop = Math.round(r.top);
-                    frameLeft = Math.max(0, Math.round(r.left));
-                    frameRightInset = Math.round(rightGap);
-                    frameBottomInset = (bottomGap >= 0 && bottomGap <= 24) ? Math.round(bottomGap) : 8;
-                    break;
+                if (r.top >= 24 && r.top <= 115 && r.height > vh * 0.65 && rightGap >= 2 && rightGap <= 24) {
+                    if (!best || r.top < best.top) {
+                        best = {
+                            top: Math.round(r.top),
+                            left: Math.max(0, Math.round(r.left)),
+                            right: Math.round(rightGap),
+                            bottom: (bottomGap >= 0 && bottomGap <= 24) ? Math.round(bottomGap) : 8
+                        };
+                    }
                 }
             }
+            if (best) return best;
         } catch (e) {}
         return { top: frameTop, left: frameLeft, right: frameRightInset, bottom: frameBottomInset };
     }
 
     function computeHeaderBottom() {
-        let top = 74;
+        let top = 42;
         try {
             const toolbar = document.querySelector('[data-testid="pane-titlebar-toolbar"]');
             if (toolbar) {
                 const r = toolbar.getBoundingClientRect();
-                if (r.bottom > 40 && r.bottom < 140) {
+                if (r.bottom >= 24 && r.bottom < 140) {
                     top = Math.floor(r.bottom);
                 }
             }
             const topbarCtrl = document.getElementById('antigravity-topbar-controls');
             if (topbarCtrl) {
                 const r = topbarCtrl.getBoundingClientRect();
-                if (r.bottom > 40 && r.bottom < 140) {
+                if (r.bottom >= 24 && r.bottom < 140) {
                     top = Math.max(top, Math.floor(r.bottom + 3));
                 }
             }
