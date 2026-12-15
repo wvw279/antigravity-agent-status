@@ -1,4 +1,4 @@
-// Встроенная правая панель «Статус агента» (v1.8.5 — адаптация верхнего стыка под тонкую шапку Antigravity 2.39.0)
+// Встроенная правая панель «Статус агента» (v1.8.6 — стабильный автономный автопатчер и поддержка Antigravity 2.41.1)
 function initActivityPanel() {
     const STYLE_ID = 'ag-activity-panel-style';
     const PANEL_ID = 'ag-activity-panel-root';
